@@ -88,6 +88,12 @@ export default function MyTeam() {
   const [team, setTeam] = useState([]);
   const [managers, setManagers] = useState([]);
   const [selectedManager, setSelectedManager] = useState({});
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedEmployeeForModal, setSelectedEmployeeForModal] = useState(null);
+  const [modalLeaves, setModalLeaves] = useState([]);
+  const [modalAttendance, setModalAttendance] = useState([]);
+  const [modalActiveTab, setModalActiveTab] = useState('LEAVES');
+  const [modalLoading, setModalLoading] = useState(false);
 
   const currentUser = useSelector(state => state.auth.user);
 
@@ -134,10 +140,44 @@ export default function MyTeam() {
     }
   };
 
+  const filteredTeam = team.filter(u => u.username.toLowerCase().includes(searchTerm.toLowerCase()));
+
+  const handleOpenModal = async (employee) => {
+    setSelectedEmployeeForModal(employee);
+    setModalActiveTab('LEAVES');
+    setModalLoading(true);
+    try {
+      const [leavesRes, attRes] = await Promise.all([
+          api.get(`/leaves/user/${employee.id}?size=100`),
+          api.get(`/attendance/user/${employee.id}?size=100`)
+      ]);
+      setModalLeaves(leavesRes.data.content || leavesRes.data || []);
+      setModalAttendance(attRes.data.content || attRes.data || []);
+    } catch (err) {
+      console.error("Failed to fetch employee details", err);
+    } finally {
+      setModalLoading(false);
+    }
+  };
+
   return (
     <PageContainer>
-      <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <Header>My <span>Team</span></Header>
+        <input 
+          type="text"
+          placeholder="Search employee name..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          style={{
+            padding: '0.5rem 1rem',
+            borderRadius: '4px',
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-obsidian)',
+            color: 'var(--text-primary)',
+            fontFamily: 'var(--font-mono)'
+          }}
+        />
       </div>
 
       <div>
@@ -152,17 +192,22 @@ export default function MyTeam() {
             </tr>
           </thead>
           <tbody>
-            {team.length === 0 && (
+            {filteredTeam.length === 0 && (
               <tr>
                 <Td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  No employees assigned to you.
+                  No employees found.
                 </Td>
               </tr>
             )}
-            {team.map(u => (
+            {filteredTeam.map(u => (
               <tr key={u.id}>
                 <Td>
-                  <div>{u.username}</div>
+                  <div 
+                    style={{ cursor: 'pointer', color: 'var(--accent-cyan)', fontWeight: 'bold' }}
+                    onClick={() => handleOpenModal(u)}
+                  >
+                    {u.username}
+                  </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{u.email}</div>
                 </Td>
                 <Td>{u.role}</Td>
@@ -224,6 +269,108 @@ export default function MyTeam() {
           </tbody>
         </Table>
       </div>
+
+      {selectedEmployeeForModal && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.7)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{
+            background: 'var(--bg-surface)', padding: '2rem', borderRadius: '8px',
+            width: '90%', maxWidth: '800px', maxHeight: '80vh', overflowY: 'auto',
+            border: '1px solid var(--border-subtle)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+              <h2>History: {selectedEmployeeForModal.username}</h2>
+              <button 
+                onClick={() => setSelectedEmployeeForModal(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.5rem' }}
+              >&times;</button>
+            </div>
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-subtle)' }}>
+              <button 
+                onClick={() => setModalActiveTab('LEAVES')}
+                style={{
+                  background: 'none', border: 'none', padding: '0.5rem 1rem', cursor: 'pointer', fontFamily: 'var(--font-mono)',
+                  color: modalActiveTab === 'LEAVES' ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+                  borderBottom: modalActiveTab === 'LEAVES' ? '2px solid var(--accent-cyan)' : 'none',
+                  fontWeight: modalActiveTab === 'LEAVES' ? 'bold' : 'normal'
+                }}
+              >LEAVES</button>
+              <button 
+                onClick={() => setModalActiveTab('ATTENDANCE')}
+                style={{
+                  background: 'none', border: 'none', padding: '0.5rem 1rem', cursor: 'pointer', fontFamily: 'var(--font-mono)',
+                  color: modalActiveTab === 'ATTENDANCE' ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+                  borderBottom: modalActiveTab === 'ATTENDANCE' ? '2px solid var(--accent-cyan)' : 'none',
+                  fontWeight: modalActiveTab === 'ATTENDANCE' ? 'bold' : 'normal'
+                }}
+              >ATTENDANCE</button>
+            </div>
+
+            {modalLoading ? (
+              <div style={{ textAlign: 'center' }}>Loading details...</div>
+            ) : modalActiveTab === 'LEAVES' ? (
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Type</Th>
+                    <Th>Duration</Th>
+                    <Th>Status</Th>
+                    <Th>Applied On</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modalLeaves.length === 0 ? (
+                    <tr><Td colSpan="4" style={{textAlign: 'center', color: 'var(--text-muted)'}}>NO_RECORDS_FOUND</Td></tr>
+                  ) : (
+                    modalLeaves.map((leave, i) => (
+                      <tr key={i}>
+                        <Td>{leave.leaveType}</Td>
+                        <Td>{leave.startDate} to {leave.endDate}</Td>
+                        <Td style={{color: leave.status === 'APPROVED' ? 'var(--accent-lime)' : (leave.status === 'REJECTED' ? 'var(--accent-error)' : 'inherit')}}>
+                          {leave.status}
+                        </Td>
+                        <Td>{new Date(leave.appliedOn || Date.now()).toLocaleDateString()}</Td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </Table>
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Date</Th>
+                    <Th>Check-In</Th>
+                    <Th>Check-Out</Th>
+                    <Th>Hours</Th>
+                    <Th>Status</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modalAttendance.length === 0 ? (
+                    <tr><Td colSpan="5" style={{textAlign: 'center', color: 'var(--text-muted)'}}>NO_RECORDS_FOUND</Td></tr>
+                  ) : (
+                    modalAttendance.map((att, i) => (
+                      <tr key={i}>
+                        <Td>{att.date}</Td>
+                        <Td>{att.checkIn ? new Date(att.checkIn).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '--'}</Td>
+                        <Td>{att.checkOut ? new Date(att.checkOut).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '--'}</Td>
+                        <Td>{att.workingHours ? att.workingHours.toFixed(1) : '--'}</Td>
+                        <Td style={{color: att.late ? 'var(--accent-error)' : 'var(--accent-lime)'}}>
+                          {att.late ? 'LATE' : 'ON-TIME'}
+                        </Td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </Table>
+            )}
+          </div>
+        </div>
+      )}
     </PageContainer>
   );
 }

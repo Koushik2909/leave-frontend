@@ -234,12 +234,26 @@ export default function Leaves() {
     }
   };
 
+  const handleWithdraw = async (id) => {
+    if (window.confirm('Are you sure you want to withdraw this leave request?')) {
+      try {
+        await api.post(`/leaves/${id}/cancel`);
+        toast.success('Leave request withdrawn');
+        fetchLeaves();
+      } catch (err) {
+        const errorMsg = typeof err.response?.data === 'string' ? err.response.data : err.response?.data?.message;
+        toast.error(errorMsg || 'Failed to withdraw');
+      }
+    }
+  };
+
   const formik = useFormik({
     initialValues: {
       startDate: '',
       endDate: '',
       leaveType: 'CASUAL',
-      reason: ''
+      reason: '',
+      medicalCertificate: ''
     },
     validationSchema: Yup.object({
       startDate: Yup.date().required('Start date is required'),
@@ -256,6 +270,7 @@ export default function Leaves() {
           payload.hrId = currentUser.hrId;
         } else {
           payload.managerId = currentUser.managerId;
+          payload.hrId = currentUser.hrId;
         }
         await api.post('/leaves/apply', payload);
         toast.success('Leave application submitted');
@@ -350,6 +365,24 @@ export default function Leaves() {
                   <FieldError>{formik.errors.leaveType}</FieldError>
                 ) : null}
               </FormGroup>
+
+              {formik.values.leaveType === 'MEDICAL' && (
+                <FormGroup>
+                  <Label>Medical Certificate Link (Required if &gt;3 days)</Label>
+                  <input 
+                    id="medicalCertificate"
+                    name="medicalCertificate"
+                    type="text" 
+                    placeholder="https://drive.google.com/..."
+                    onChange={formik.handleChange}
+                    onBlur={formik.handleBlur}
+                    value={formik.values.medicalCertificate} 
+                  />
+                  {formik.touched.medicalCertificate && formik.errors.medicalCertificate ? (
+                    <FieldError>{formik.errors.medicalCertificate}</FieldError>
+                  ) : null}
+                </FormGroup>
+              )}
               
               <FormGroup>
                 <Label>Reason</Label>
@@ -382,12 +415,13 @@ export default function Leaves() {
                     <Th>Duration</Th>
                     <Th>Status</Th>
                     <Th>Applied On</Th>
+                    <Th>Action</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {leaves.length === 0 ? (
                     <tr>
-                      <Td colSpan="4" style={{textAlign: 'center', color: 'var(--text-muted)'}}>NO_RECORDS_FOUND</Td>
+                      <Td colSpan="5" style={{textAlign: 'center', color: 'var(--text-muted)'}}>NO_RECORDS_FOUND</Td>
                     </tr>
                   ) : (
                     leaves.map((leave, i) => (
@@ -396,6 +430,13 @@ export default function Leaves() {
                         <Td>{leave.startDate} to {leave.endDate}</Td>
                         <Td style={{color: leave.status === 'APPROVED' ? 'var(--accent-lime)' : 'inherit'}}>{leave.status}</Td>
                         <Td>{new Date(leave.appliedOn || Date.now()).toLocaleDateString()}</Td>
+                        <Td>
+                          {(leave.status === 'PENDING_MANAGER' || leave.status === 'PENDING_HR') && (
+                            <ActionButton type="reject" onClick={() => handleWithdraw(leave.id)}>
+                              WITHDRAW
+                            </ActionButton>
+                          )}
+                        </Td>
                       </tr>
                     ))
                   )}
